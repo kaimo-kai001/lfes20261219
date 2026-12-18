@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>單淘汰賽程表</title>
+<meta name="claude:search" content="內建一至六年級共 23 個班級的名條，選擇班級後自動隨機抽籤，產生單淘汰賽程表（Tournament bracket）。人數不是 2 的次方時自動安排輪空。點選每場的獲勝者，勝者會自動晉級下一輪，另有季軍賽（第三、四名），結束後顯示第一到第四名，並可儲存賽程。介面為綠色賽場風格，可橫向捲動查看完整賽程。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Oswald:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* layout idea: left-to-right bracket on a court-green paper, gold reserved for the champion */
+:root{--bg:#eef2ee;--panel:#fff;--tint:#e3ebe5;--ink:#13201a;--muted:#5d6d63;--line:#b2c0b5;--accent:#0e6b4d;--on-accent:#fff;--gold:#f0b400;--on-gold:#2a1f00;--err:#b3261e;--font-display:'Oswald','Noto Sans TC',sans-serif;--font-body:'Noto Sans TC',system-ui,-apple-system,'PingFang TC','Microsoft JhengHei',sans-serif;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1713;--panel:#17221c;--tint:#1f2e25;--ink:#e8efe9;--muted:#93a498;--line:#34463a;--accent:#2fbf8a;--on-accent:#05150e;--err:#ff8a80;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1713;--panel:#17221c;--tint:#1f2e25;--ink:#e8efe9;--muted:#93a498;--line:#34463a;--accent:#2fbf8a;--on-accent:#05150e;--err:#ff8a80;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-body);line-height:1.5}
+button,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.wrap{max-width:1200px;margin:0 auto;padding:28px 16px 64px;display:flex;flex-direction:column;gap:24px}
+.top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;border-bottom:3px solid var(--accent);padding-bottom:14px}
+.top h1{margin:0;font-size:clamp(34px,7vw,56px);font-weight:900;letter-spacing:.04em;line-height:1.05;text-wrap:balance}
+.top p{margin:0;color:var(--muted);max-width:34em}
+</style>
+<div class="wrap">
+<header class="top">
+  <h1>單淘汰賽程表</h1>
+  <p>貼上班級名單，隨機抽籤排出賽程。點選每場的勝者，自動晉級到冠軍。</p>
+</header>
+
+<style>
+.setup{background:var(--panel);border:1.5px solid var(--line);border-radius:10px;padding:18px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,260px);gap:18px}
+.setup label{display:block;font-weight:700;margin-bottom:6px}
+.setup textarea{width:100%;min-height:190px;resize:vertical;padding:12px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);line-height:1.7}
+.setup .hint{color:var(--muted);font-size:14px;margin:6px 0 0}
+.side{display:flex;flex-direction:column;gap:12px}
+.stat{background:var(--tint);border-radius:8px;padding:12px 14px;font-size:15px}
+.stat b{font-family:var(--font-display);font-size:28px;font-weight:700;margin-right:4px}
+.stat small{display:block;color:var(--muted);margin-top:2px}
+.btn{border:1.5px solid var(--accent);background:transparent;color:var(--accent);border-radius:8px;padding:10px 16px;font-weight:700;cursor:pointer;transition:background .15s}
+.btn:hover{background:var(--tint)}
+.btn.primary{background:var(--accent);color:var(--on-accent)}
+.btn.primary:hover{filter:brightness(1.1);background:var(--accent)}
+.err{color:var(--err);font-weight:500;min-height:1.5em;margin:0}
+@media (max-width:760px){.setup{grid-template-columns:1fr}}
+</style>
+<style>
+.pick{background:var(--panel);border:1.5px solid var(--line);border-radius:10px;padding:16px 18px;display:flex;flex-direction:column;gap:10px}
+.pick h2{margin:0;font-size:18px}
+.pick .lg{color:var(--muted);font-size:14px;margin:0}
+.grade{display:flex;align-items:center;gap:12px}
+.gl{flex:none;width:3.6em;font-weight:700;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1.5px solid var(--line);background:transparent;border-radius:999px;padding:6px 16px;cursor:pointer;font-weight:500;transition:background .15s}
+.chip:hover{background:var(--tint)}
+.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:700}
+</style>
+<section class="pick" aria-label="選擇班級">
+  <h2>選擇你的班級</h2>
+  <div id="picker"></div>
+  <p class="lg">• 賽程進行中　✓ 已決出冠軍。切換班級不會遺失各班的賽程。</p>
+</section>
+
+<section class="setup" aria-label="輸入名單">
+  <div>
+    <label for="names">班級名單：<span id="clsname"></span></label>
+    <textarea id="names" spellcheck="false" placeholder="一行一位，例如：&#10;王小明&#10;李雅婷"></textarea>
+    <p class="hint">名單可直接增刪，例如刪掉缺席的同學，再按「開始抽籤」。同名者會自動加上 (2)。</p>
+  </div>
+  <div class="side">
+    <div class="stat" id="count" aria-live="polite"></div>
+    <button class="btn primary" id="draw" type="button">開始抽籤</button>
+    <button class="btn" id="reset" type="button">還原班級名單</button>
+    <p class="err" id="err" role="alert"></p>
+  </div>
+</section>
+
+<style>
+.champ-banner{display:none;align-items:center;gap:18px;background:var(--gold);color:var(--on-gold);border-radius:10px;padding:18px 22px;animation:pop .5s cubic-bezier(.2,1.3,.4,1)}
+.champ-banner.show{display:flex}
+.champ-banner svg{flex:none;width:64px;height:64px}
+.champ-banner .lb{font-family:var(--font-display);letter-spacing:.2em;font-size:15px;font-weight:700}
+.champ-banner .cn{font-size:clamp(34px,9vw,68px);font-weight:900;line-height:1.1;overflow-wrap:anywhere}
+.ranks{display:none;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.ranks:not(:empty){display:grid}
+.rk{border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:2px;color:#1b1b1b;min-width:0}
+.rk .no{font-weight:700;font-size:14px;letter-spacing:.06em}
+.rk .who{font-size:22px;font-weight:900;overflow-wrap:anywhere}
+.rk.r1{background:var(--gold)}
+.rk.r2{background:#c9d1cc}
+.rk.r3{background:#d9a06a}
+.rk.r4{background:var(--tint);color:var(--ink)}
+.third{margin-top:20px;width:210px}
+@keyframes pop{from{transform:scale(.94);opacity:.2}to{transform:none;opacity:1}}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.bar h2{margin:0;font-size:22px}
+.bar .meta{color:var(--muted);font-size:15px}
+.bar .acts{display:flex;gap:8px;flex-wrap:wrap}
+.note{margin:0;color:var(--muted);font-size:14px}
+</style>
+<section aria-label="賽程" style="display:flex;flex-direction:column;gap:14px">
+  <div class="champ-banner" id="banner" role="status"></div>
+  <div class="ranks" id="ranks"></div>
+  <div class="bar">
+    <div>
+      <h2>賽程表　<span id="cls" style="color:var(--accent)"></span></h2>
+      <div class="meta" id="progress"></div>
+      <div class="meta" id="savestat" role="status"></div>
+    </div>
+    <div class="acts">
+      <button class="btn primary" id="save" type="button">儲存賽程</button>
+      <button class="btn" id="redraw" type="button">重新抽籤</button>
+      <button class="btn" id="clear" type="button">清除成績</button>
+    </div>
+  </div>
+  <p class="note" id="note"></p>
+  <p class="note">點選選手名稱代表該場獲勝，再點一次可取消。更改前面的結果時，後面受影響的場次會自動清除。</p>
+
+<style>
+.scroller{overflow-x:auto;background:var(--panel);border:1.5px solid var(--line);border-radius:10px;padding:18px 20px 22px}
+.bracket{display:flex;align-items:stretch;width:max-content;min-width:100%}
+.round{width:210px;margin-right:36px;display:flex;flex-direction:column;flex:none}
+.round:last-child{margin-right:0}
+.rh{font-weight:700;font-size:14px;color:var(--muted);letter-spacing:.08em;padding:0 0 10px;border-bottom:2px solid var(--line);margin-bottom:6px;display:flex;justify-content:space-between}
+.rh span{font-family:var(--font-display);font-weight:500}
+.slots{flex:1;display:flex;flex-direction:column}
+.slot{flex:1;min-height:94px;display:flex;align-items:center;position:relative}
+.round:not(:last-child) .slot::after{content:'';position:absolute;left:100%;top:50%;width:18px;border-top:2px solid var(--line)}
+.round:not(:last-child) .slot:nth-child(odd)::before{content:'';position:absolute;left:calc(100% + 18px);top:50%;bottom:0;border-left:2px solid var(--line)}
+.round:not(:last-child) .slot:nth-child(even)::before{content:'';position:absolute;left:calc(100% + 18px);top:0;bottom:50%;border-left:2px solid var(--line)}
+.round:not(:first-child) .match::before{content:'';position:absolute;left:-18px;top:50%;width:18px;border-top:2px solid var(--line)}
+.match{width:100%;position:relative}
+.mc{display:flex;border:1.5px solid var(--line);border-radius:7px;overflow:hidden;background:var(--panel)}
+.mn{width:26px;flex:none;background:var(--tint);color:var(--muted);display:grid;place-items:center;font-family:var(--font-display);font-size:13px;border-right:1.5px solid var(--line)}
+.rows{flex:1;min-width:0}
+.p{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;border:0;background:transparent;text-align:left;padding:9px 10px;font-size:16px;min-height:40px;cursor:pointer}
+.p + .p{border-top:1.5px solid var(--line)}
+.p .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.p:not(:disabled):hover{background:var(--tint)}
+.p:disabled{cursor:default}
+.p.tbd{color:var(--muted);font-style:italic}
+.p.bye{color:var(--muted);background:repeating-linear-gradient(135deg,transparent 0 6px,var(--tint) 6px 12px)}
+.p.win{background:var(--accent);color:var(--on-accent);font-weight:700}
+.p.win:not(:disabled):hover{background:var(--accent);filter:brightness(1.08)}
+.p.lose{color:var(--muted)}
+.p.lose .nm{text-decoration:line-through;text-decoration-thickness:1px}
+.tick{flex:none;font-size:12px;font-weight:700;opacity:.9}
+.champ{border:2px dashed var(--line);border-radius:10px;padding:16px 12px;text-align:center;min-height:84px;display:grid;place-items:center;color:var(--muted)}
+.champ.done{border:2px solid var(--gold);background:var(--gold);color:var(--on-gold);font-weight:900;font-size:22px;overflow-wrap:anywhere}
+.enter .match,.enter .champ{animation:rise .45s both}
+@keyframes rise{from{opacity:0;transform:translateX(-8px)}to{opacity:1;transform:none}}
+</style>
+  <div class="scroller"><div class="bracket" id="bracket"></div><div id="third"></div></div>
+</section>
+</div>
+
+<script>
+(function(){
+var KEY='single-elim-bracket-v3';
+var ROSTER={"一年甲班":["朱天宇","駱品丞","江奎誼","陳柏仁","翁楷洋","王宥傑","黃劭岑","白寯翰","林柏辰","林震鎧","陳鈺丰","李翊呈","柯宥丞","王宥鈞","白丞樂","翁浚愷","許羽彤","盧語柃","陳思妍","葉宥菲","陳薇熙","王璟菲","邱姵雅","鄭丞妤","蔡佳妤","童莛玥","陳怡安","宋兆甯","謝承妤"],"一年乙班":["田秉鑫","王冠澔","周慕","陳牧憲","蘇俊瑞","王政荃","邱唯宸","陳皜睿","鄧宇樂","白宸睿","郭言佾","蔡詠鈞","楊英杰","蔡其翰","崔景倫","胡璽菲","余綾恩","紀澄羲","許喬菱","王婕如","蔡岱妘","劉予安","廖詩喬","袁翊芯","蕭筱茹","蔡宜蓁","陳瑀訢","林詩芮","溫怡姍"],"一年丙班":["林牧","張宇遙","廖䄱寓","梁祐嘉","陳梓洋","陳鋒祈","高佟昊","蕭宣淯","林禹州","蘇呈楷","林宥呈","林宥希","楊宸","張文愷","楊灃祐","蕭妘榛","陳妍婷","何若萓","劉芷晏","柯俞安","蕭詡涔","許珮妘","余苡榛","陳采妤","陳禛","粘惟甯","邱宥蓉","王彩安","呂萌珊"],"二年甲班":["蕭子沁","鐘惟騫","蘇昱銓","徐百億","鄭至勛","洪子閔","蔡守原","林世峰","陳宥澤","趙銘翔","楊皓喆","陳亦","陳郁蕠","陳妍妡","廖宸樂","林于娜","劉姵伶","趙思涵","陳宥妡","楊子萱","李沄蓉","鍾妘妗","陳宥菁"],"二年乙班":["陳仕軒","陳韋帆","陳宇呈","許人云","高語澤","黃煦恩","蕭以倫","陳宥翔","謝鈞皓","蔡鋒昕","蕭丞呈","楊欣霓","陳韋霓","林芷霏","郭采瑜","張宸瑄","吳湘妘","温子昀","陳品丞","林宥妤","張涵恩","陳畇澄","陳妍安"],"二年丙班":["林育󹠅","李宇紘","黃暐祐","閻宇澄","陳駿捷","顏祥宇","陳宥任","楊鈞宇","陳宥鈞","蔡秉桉","鄭宇辰","林柚希","游惟恩","沈夏菲","王芃錡","劉庭孜","陳妘慈","崔庭錡","鄭梓喬","林妘柔","白婷甄","陳品妍","謝棠羽"],"二年丁班":["廖承哲","顏宥帷","楊宥炘","李宥呈","宋騏光","余濬宇","楊鈞棠","陳冠霖","陳威齊","蘇寬晉","楊瀚陞","周子酩","江品言","黃翊芊","李玥俞","卓宛儀","何定縈","林妘芸","洪子涵","鄭羽彤","張鈞淩","王晨旬","張硯丞"],"三年甲班":["江沅庭","林立凱","徐胤睿","楊世凡","陳安佑","詹博崴","王容安","陳紘睿","施祈馭","洪習恩","吳睿文","陳維驊","沈宥序","謝宜庭","蕭文喬","高婧菲","駱芃瑾","駱芃希","施允曦","鍾郁厚","杜品玥","蕭硯知","陳瑀芹","陳宥妡","陳怡妃","林佳芮"],"三年乙班":["蔡昀佑","蔡兆恩","陳凱侖","陳亮宇","李宇翔","許凱傑","洪敬倫","翁世凡","白宸安","黃琨傑","吳兆恩","林駿翔","許俊偉","王允諾","陳品云","蕭可伊","張婕萱","林芝鋆","王梓恩","蔡妤宣","花佩妤","黃偲綺","陳筠期","魏巧霏","林姵育","王依心","陳心"],"三年丙班":["籃畇程","黃宥凱","廖俊勛","陳秉睿","劉辰育","李宥融","陳楷鈞","邱禹傑","洪睿辰","張旭寧","吳璿睿","吳睿家","阮柏凱","蔡佳佑","劉珮盈","李芯蘋","陳昀岑","鄭芷安","陳爰安","王苡真","洪妍寧","陳恣伈","李姈恩","林千荷","羅詩喬","蕭妘安"],"三年丁班":["林柏均","何承諭","田翊禾","蕭上璿","康祐瑞","黃睿宇","劉億謙","蕭浩丞","林楷峻","陳柏暟","孫可丞","鄒瑞吉","蕭浩任","胡予迦","馬智琦","陳右薰","洪侑妍","楊馥菱","許若歆","曾芷瑄","王毓靚","張芯瑜","紀元綺","陳姸潔","陳宥情","張瑄秢"],"四年甲班":["蕭博元","許宇城","羅翊誠","李紹墉","吳昀修","白堉宏","王芃叡","歐軒睿","陳庠睿","廖柏彰","蔡宇程","蔡柏洲","楊沛宸","紀禎儀","閻希蕾","謝妘妘","孫佩潁","楊佳榛","劉佳瑀","林喬晞","曾宜溶","楊妍絺","謝昕彧","張芝婷","楊宇宸","陳芷妡","王凱樂"],"四年乙班":["吳承恩","羅丞宇","阮恩碩","蕭子翔","杜紘越","蔡淞閔","王御展","蕭崨珅","陳星","李季鴻","林秉翰","陳星碩","楊力原","施依辰","游如妡","謝愷芯","張旆銥","鄒佩橙","李翊綺","吳芷萱","周亮琦","張昕玹","柯柔伊","蕭雨薇","陳暐薇","范智恩","吳玟希"],"四年丙班":["林垣驗","陳衍愷","蕭淮明","許俊卿","張崡育","蘇冠祐","黃冠澄","王家鍇","李勁霆","蔡昕澄","吳允睿","王宥凱","陳詩璇","胡璽荋","陳柚希","許幃禔","邱琳恩","登畇庭","楊佳容","王婕羽","蔡采翎","楊凱茵","高語彤","顏采庭","方靖淇","方靖涵","楊鎧睿"],"四年丁班":["翁兆嶙","許世淵","許益昌","胡予釩","徐少享","陳希","林楷淯","陳冠瑋","蕭暟言","王瑞堂","蔡秉翰","蕭英劭","顏辰綱","陳沛岑","吳岳秦","李怡涔","蔡欣霓","陳俐蓁","秦梓絃","林橙希","曾宜瑩","許宸熙","姜紫歆","柯姳","林芷畇","徐汭芯"],"五年甲班":["林軒宇","蔡仲原","徐胤勛","顏郁玹","李為","顏佑宬","顏子皓","翁渝翔","張存澤","吳松永","陳科兆","張寓淮","陳均宇","黃聖博","洪幼甄","鄭鈺臻","陳郁芃","蕭芮妤","謝蕎宇","孫郁蓁","張庭毓","林翊諠","陳禎琦","李智琳","賴嘉妤","陳韻竹","鄒昕妤"],"五年乙班":["王庭浩","廖宸鋙","林鈺展","陳品克","吳承羲","李書誠","賴致堯","洪毓翔","陳韋亘","蕭晉旻","蔡昀澔","蔡侑辰","柯泓羽","張立誠","花子杰","林云喬","林采靚","林采萱","林語浠","林晏羽","王郁捷","莊淨安","吳品萱","陳瑀晞","黃筠喬","蔡語晴","楊巧安"],"五年丙班":["黃梓堯","楊佳和","楊柏穎","劉晨陽","陳資皓","蘇宥丞","吳少峰","楊永晞","蔡丞恩","塗騏安","蔡承澔","黃晟嘉","陳甫勳","陳聖勛","田栩瑞","陳善智","王儷琇","枋子溦","黃詠琳","洪翊菲","賴孜芸","葉芷希","鄭子瑜","翁子涵","許庭蓁","王禹涵","劉滋媞","詹語晴"],"五年丁班":["陳羿熏","黃世鈞","蔡旻諺","陳磬宥","黃楷承","郭昱謙","陳東宥","黃昰舜","黃昱鈞","林楷恆","宋其恩","陳鼎鈞","李以澈","陳嘉恩","楊佳燕","邱品甄","林卉蓁","陳宥蓁","林玗靖","尹宣雅","吳佳甄","葉芯妤","柯彥辰","林子琪","施懿儒","蕭羽軒","蕭語宸","陳紘洋"],"六年甲班":["林承謙","蔡軒綸","林子齊","陳俊賀","蕭呈叡","陳秐橙","蕭晨宇","林品樂","蔡紹千","林君凱","陳弘學","蔡秉晟","薛丞勛","劉宇駿","洪君萍","伍芝恩","楊茹雯","鄭宇庭","劉語晴","蔡蜜旂","蘇秝妍","蘇薇安","陸語晴","姚佩辰","陳妤函"],"六年乙班":["陳秉辰","廖茂安","黃品硯","張宸華","陳昭元","黃群祐","王宸翊","吳丞恩","蔡允豊","李宇祥","蕭暟伸","王胤勛","孫可芯","楊芷媛","黃菀芸","林思語","張涵茹","林孟萱","吳采恩","陳蕾安","蔡昀蓁","吳芳馨","蕭婕馨","劉德曜"],"六年丙班":["陳允鵬","紀權󹇡","王喬肯","張原睿","王宸熙","莫秉勳","蔡睿瑜","蘇歐力","吳承翰","何承諺","廖文敬","林宜禾","林楷倫","劉姵琳","江語芯","林依嫻","朱天晴","鄒昕霏","駱芃蒨","黃詩閔","陳芷娸","陳亭瑜","柯芮榆","鄭閔茜"],"六年丁班":["黃柏諭","陳薪元","蔡佳恩","顏子隴","張原齊","白曜誠","蘇冠儒","魏以翔","顏安成","陳柏凱","林子鈞","張舒棨","李翔宇","黃聖伊","蕭茲妤","翁佩萁","趙幼涵","張書菡","蔡喬安","黃喬瑜","林瑜庭","項意馨","謝蕎安","楊婼喬"]};
+var CLASSES=Object.keys(ROSTER);
+var store=null,db=null,saving=false,saveFailed=false;
+var $=function(id){return document.getElementById(id)};
+var hot=window.claude&&window.claude.hot;
+var state=null,animate=false;
+
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function rnd(n){
+  if(window.crypto&&crypto.getRandomValues){var a=new Uint32Array(1);crypto.getRandomValues(a);return a[0]%n}
+  return Math.floor(Math.random()*n);
+}
+function shuffle(a){a=a.slice();for(var i=a.length-1;i>0;i--){var j=rnd(i+1);var t=a[i];a[i]=a[j];a[j]=t}return a}
+function parse(text){
+  var seen={},out=[];
+  text.split(/[\n\r,，、;；\t]+/).forEach(function(n){
+    n=n.trim();if(!n)return;
+    seen[n]=(seen[n]||0)+1;
+    out.push(seen[n]>1?n+' ('+seen[n]+')':n);
+  });
+  return out;
+}
+function pow2(n){var N=2;while(N<n)N*=2;return N}
+function seedOrder(N){
+  var arr=[1];
+  while(arr.length<N){var m=arr.length*2;arr=arr.reduce(function(acc,s){acc.push(s,m+1-s);return acc},[])}
+  return arr;
+}
+// shuffled names fill the seed positions; seeds beyond the head count become byes (null)
+function drawSlots(names){
+  var sh=shuffle(names),N=pow2(sh.length);
+  return seedOrder(N).map(function(s){return s<=sh.length?sh[s-1]:null});
+}
+function freshFor(cls){return {cls:cls,text:ROSTER[cls].join('\n'),slots:drawSlots(ROSTER[cls]),win:{}}}
+function validState(s){
+  return s&&ROSTER[s.cls]&&Array.isArray(s.slots)&&s.slots.length>=2&&(s.slots.length&(s.slots.length-1))===0&&s.win&&typeof s.win==='object';
+}
+function champOf(s){var R=Math.log2(s.slots.length);return s.win[(R-1)+'-0']||null}
+function renderPicker(){
+  var groups={},order=[];
+  CLASSES.forEach(function(c){var g=c.slice(0,2);if(!groups[g]){groups[g]=[];order.push(g)}groups[g].push(c)});
+  $('picker').innerHTML=order.map(function(g){
+    return '<div class="grade"><span class="gl">'+g+'級</span><div class="chips">'+groups[g].map(function(c){
+      var s=store.saved[c],mark='';
+      if(s)mark=champOf(s)?' ✓':(Object.keys(s.win).length?' •':'');
+      return '<button type="button" class="chip" data-cls="'+c+'" aria-pressed="'+(c===store.cur)+'">'+c.slice(2)+mark+'</button>';
+    }).join('')+'</div></div>';
+  }).join('');
+}
+function selectClass(cls){
+  if(!ROSTER[cls]||cls===store.cur)return;
+  store.cur=cls;
+  state=store.saved[cls]||freshFor(cls);
+  store.saved[cls]=state;
+  $('names').value=state.text;
+  $('err').textContent='';
+  animate=true;render();
+}
+
+function rounds(){return Math.log2(state.slots.length)}
+function part(r,i){
+  if(r===0)return [state.slots[2*i],state.slots[2*i+1]];
+  return [winner(r-1,2*i),winner(r-1,2*i+1)];
+}
+function isBye(r,i){if(r!==0)return false;var p=part(0,i);return !p[0]||!p[1]}
+function winner(r,i){
+  var p=part(r,i);
+  if(r===0&&isBye(0,i))return p[0]||p[1];
+  var w=state.win[r+'-'+i];
+  return (w&&(w===p[0]||w===p[1]))?w:null;
+}
+function sanitize(){
+  var R=rounds();
+  for(var r=0;r<R;r++){
+    for(var i=0;i<state.slots.length/Math.pow(2,r+1);i++){
+      var k=r+'-'+i,w=state.win[k];
+      if(w===undefined)continue;
+      var p=part(r,i);
+      if(w!==p[0]&&w!==p[1])delete state.win[k];
+    }
+  }
+  if(state.win['3rd']!==undefined){
+    var tp=thirdPart(),tw=state.win['3rd'];
+    if(!tp||(tw!==tp[0]&&tw!==tp[1]))delete state.win['3rd'];
+  }
+}
+// third-place match: losers of the two semifinals (only when at least 4 players)
+function hasThird(){return realCount()>=4}
+function thirdPart(){
+  if(!hasThird())return null;
+  var R=rounds();
+  function loser(i){
+    var q=part(R-2,i),w=winner(R-2,i);
+    if(!w)return null;
+    return q[0]===w?q[1]:q[0];
+  }
+  return [loser(0),loser(1)];
+}
+function winner3(){
+  var p=thirdPart(),w=state.win['3rd'];
+  return (p&&w&&(w===p[0]||w===p[1]))?w:null;
+}
+function roundName(r,R){
+  var rem=R-r;
+  return ({1:'決賽',2:'準決賽',3:'八強賽',4:'十六強賽',5:'三十二強賽',6:'六十四強賽'})[rem]||('第 '+(r+1)+' 輪');
+}
+function realCount(){return state.slots.filter(Boolean).length}
+
+function pick(r,i,side){
+  if(r===-1){
+    var tp=thirdPart();
+    if(!tp||!tp[0]||!tp[1])return;
+    if(state.win['3rd']===tp[side])delete state.win['3rd'];else state.win['3rd']=tp[side];
+    render();save();return;
+  }
+  var p=part(r,i);
+  if(!p[0]||!p[1]||isBye(r,i))return;
+  var k=r+'-'+i,name=p[side];
+  if(state.win[k]===name)delete state.win[k];else state.win[k]=name;
+  sanitize();render();save();
+}
+
+function row(r,i,side,p,bye,w){
+  var name=p[side],cls='p',label,tick='';
+  if(!name){
+    if(r===0){cls+=' bye';label='輪空'}else{cls+=' tbd';label='待定'}
+  }else{
+    label=esc(name);
+    if(w){
+      cls+=(w===name?' win':' lose');
+      var fin=(r===rounds()-1);
+      if(w===name)tick='<span class="tick">'+(r===-1?'季軍':fin?'冠軍':bye?'直接晉級':'晉級')+'</span>';
+      else if(r===-1)tick='<span class="tick">殿軍</span>';
+      else if(fin)tick='<span class="tick">亞軍</span>';
+    }
+  }
+  var can=p[0]&&p[1]&&!bye;
+  return '<button type="button" class="'+cls+'"'+(can?'':' disabled')+' data-r="'+r+'" data-i="'+i+'" data-side="'+side+'"'+(name?' title="'+esc(name)+'"':'')+'><span class="nm">'+label+'</span>'+tick+'</button>';
+}
+
+function render(){
+  var N=state.slots.length,R=rounds(),n=realCount(),byes=N-n,html='',num=0;
+  for(var r=0;r<R;r++){
+    var cnt=N/Math.pow(2,r+1);
+    html+='<div class="round"><div class="rh">'+roundName(r,R)+'<span>'+cnt+(cnt>1?' 場':' 場')+'</span></div><div class="slots">';
+    for(var i=0;i<cnt;i++){
+      var p=part(r,i),bye=isBye(r,i),w=winner(r,i),label;
+      if(bye)label='–';else{num++;label=num}
+      html+='<div class="slot"><div class="match"><div class="mc"><div class="mn">'+label+'</div><div class="rows">'+row(r,i,0,p,bye,w)+row(r,i,1,p,bye,w)+'</div></div></div></div>';
+    }
+    html+='</div></div>';
+  }
+  var champ=winner(R-1,0);
+  html+='<div class="round"><div class="rh">冠軍</div><div class="slots"><div class="slot"><div class="match"><div class="champ'+(champ?' done':'')+'">'+(champ?esc(champ):'尚未決出')+'</div></div></div></div></div>';
+  var b=$('bracket');
+  b.className='bracket'+(animate?' enter':'');
+  b.innerHTML=html;
+  animate=false;
+  var th='';
+  if(hasThird()){
+    var tp=thirdPart(),tw=winner3();
+    th='<div class="third" style="margin-left:'+((R-1)*246)+'px"><div class="rh">季軍賽<span>第三、四名</span></div><div class="match"><div class="mc"><div class="mn">季</div><div class="rows">'+row(-1,0,0,tp,false,tw)+row(-1,0,1,tp,false,tw)+'</div></div></div></div>';
+  }
+  $('third').innerHTML=th;
+
+  var total=N-1-byes+(hasThird()?1:0),done=Object.keys(state.win).length;
+  $('progress').textContent='共 '+n+' 位，'+total+' 場比賽，已完成 '+done+' 場';
+  $('count').innerHTML='<b>'+parse($('names').value).length+'</b>位選手<small id="plan"></small>';
+  updatePlan();
+  var ban=$('banner');
+  if(champ){
+    ban.className='champ-banner show';
+    ban.innerHTML='<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 6h20v10a10 10 0 0 1-20 0z" fill="currentColor"/><path d="M14 10H7v4a7 7 0 0 0 7 7M34 10h7v4a7 7 0 0 1-7 7" fill="none" stroke="currentColor" stroke-width="3"/><rect x="21" y="26" width="6" height="8" fill="currentColor"/><rect x="14" y="36" width="20" height="5" rx="1" fill="currentColor"/></svg><div><div class="lb">CHAMPION 冠軍</div><div class="cn">'+esc(champ)+'</div></div>';
+  }else{
+    ban.className='champ-banner';ban.innerHTML='';
+  }
+  $('cls').textContent=state.cls;
+  $('clsname').textContent=state.cls;
+  $('note').textContent='';
+  renderPicker();renderRanks();updateStatus();
+}
+
+function renderRanks(){
+  var el=$('ranks'),R=rounds(),champ=winner(R-1,0);
+  if(!champ){el.innerHTML='';return}
+  var fp=part(R-1,0),runner=fp[0]===champ?fp[1]:fp[0],list=[champ,runner];
+  if(hasThird()){
+    var tp=thirdPart(),t3=winner3();
+    list.push(t3,t3?(tp[0]===t3?tp[1]:tp[0]):null);
+  }
+  var no=['第一名','第二名','第三名','第四名'],sub=['冠軍','亞軍','季軍','殿軍'];
+  el.innerHTML=list.map(function(name,k){
+    return '<div class="rk r'+(k+1)+'"><span class="no">'+no[k]+' · '+sub[k]+'</span><span class="who">'+(name?esc(name):'季軍賽進行中')+'</span></div>';
+  }).join('');
+}
+function updatePlan(){
+  var n=parse($('names').value).length,el=$('plan');
+  if(!el)return;
+  if(n<2){el.textContent='至少需要 2 位';return}
+  var N=pow2(n);
+  el.textContent='共 '+(n-1)+' 場比賽'+(N-n?'，'+(N-n)+' 位輪空':'，無輪空');
+}
+
+// save(): the working state changed and is not yet stored. commit(): the 儲存 button.
+function save(){
+  store.saved[state.cls]=state;store.cur=state.cls;store.dirty[state.cls]=true;
+  updateStatus();
+}
+function cl(o){return JSON.parse(JSON.stringify(o))}
+function docPath(cls){return 'brackets/c'+CLASSES.indexOf(cls)}
+function persistLocal(){try{localStorage.setItem(KEY,JSON.stringify(store.committed))}catch(e){}}
+function tm(t){return new Date(t).toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit'})}
+function commit(){
+  if(saving)return;
+  saving=true;saveFailed=false;
+  var s=state,snap=cl(s);snap.savedAt=Date.now();
+  var cls=s.cls,localOk=true,task;
+  store.committed[cls]=snap;
+  try{localStorage.setItem(KEY,JSON.stringify(store.committed))}catch(e){localOk=false}
+  task=db?Promise.resolve().then(function(){return db.doc(docPath(cls)).set(snap)}).then(function(){return true},function(){return false}):Promise.resolve(false);
+  $('save').textContent='儲存中…';
+  task.then(function(dbOk){
+    saving=false;
+    $('save').textContent='儲存賽程';
+    if(!dbOk&&!localOk){delete store.committed[cls];saveFailed=true}
+    else{delete store.dirty[cls]}
+    updateStatus();
+  });
+  updateStatus();
+}
+function discardCommitted(cls){
+  if(!store.committed[cls])return;
+  delete store.committed[cls];persistLocal();
+  if(db){try{Promise.resolve(db.doc(docPath(cls)).delete()).catch(function(){})}catch(e){}}
+}
+function updateStatus(){
+  var el=$('savestat');
+  if(!el||!store||!state)return;
+  var c=store.committed[state.cls],t;
+  if(saveFailed)t='儲存失敗，請稍後再試。';
+  else if(!c)t='尚未儲存，重新整理後會遺失。';
+  else if(store.dirty[state.cls])t='有未儲存的變更（上次儲存 '+tm(c.savedAt)+'）。';
+  else t='已儲存 '+tm(c.savedAt)+'。';
+  if(c&&!db&&!saveFailed)t+='目前只存在這個瀏覽器。';
+  el.textContent=t;
+}
+function loadDb(){
+  if(!(window.claude&&window.claude.use))return;
+  window.claude.use('db').then(function(d){
+    if(!d)return;
+    db=d;
+    return d.collection('brackets').get().then(function(snap){
+      var curChanged=false;
+      snap.docs.forEach(function(doc){
+        var v=cl(doc.data());
+        if(!validState(v)||v.cls!==CLASSES[+String(doc.id).slice(1)])return;
+        var c=store.committed[v.cls];
+        if(c&&(c.savedAt||0)>=(v.savedAt||0))return;
+        store.committed[v.cls]=cl(v);
+        if(store.dirty[v.cls])return;
+        store.saved[v.cls]=v;
+        if(v.cls===store.cur){state=v;curChanged=true}
+      });
+      if(curChanged)$('names').value=state.text;
+      persistLocal();
+      render();
+    });
+  }).catch(function(){});
+}
+
+function armed(btn,label,needs,fn){
+  btn.addEventListener('click',function(){
+    if(btn.dataset.armed){clearTimeout(btn._t);delete btn.dataset.armed;btn.textContent=label;fn();return}
+    if(needs()){
+      btn.dataset.armed='1';btn.textContent='再按一次確認';
+      btn._t=setTimeout(function(){delete btn.dataset.armed;btn.textContent=label},3000);
+    }else fn();
+  });
+}
+function hasResults(){return Object.keys(state.win).length>0||!!store.committed[state.cls]}
+
+function doDraw(){
+  var names=parse($('names').value);
+  if(names.length<2){$('err').textContent='名單至少要有 2 位，請每行輸入一位。';return}
+  if(names.length>128){$('err').textContent='最多支援 128 位，請減少人數。';return}
+  $('err').textContent='';
+  discardCommitted(state.cls);
+  state={cls:state.cls,text:$('names').value.trim(),slots:drawSlots(names),win:{}};
+  animate=true;render();save();
+}
+
+function boot(d){
+  var s=d&&d.saved&&d.committed&&d.dirty?d:null;
+  if(!s){
+    // fresh load: working copies come from what was last saved with 儲存賽程
+    var loc=null;
+    try{loc=JSON.parse(localStorage.getItem(KEY))}catch(e){loc=null}
+    s={cur:CLASSES[0],saved:{},committed:(loc&&typeof loc==='object')?loc:{},dirty:{}};
+    Object.keys(s.committed).forEach(function(c){
+      if(validState(s.committed[c])&&s.committed[c].cls===c)s.saved[c]=cl(s.committed[c]);else delete s.committed[c];
+    });
+    var keys=Object.keys(s.saved);
+    if(keys.length)s.cur=keys[0];
+  }
+  Object.keys(s.saved).forEach(function(c){if(!validState(s.saved[c])||s.saved[c].cls!==c)delete s.saved[c]});
+  if(!ROSTER[s.cur])s.cur=CLASSES[0];
+  store=s;
+  state=store.saved[store.cur]||freshFor(store.cur);
+  store.saved[store.cur]=state;
+  $('names').value=state.text||'';
+  if(hot&&hot.snapshot)hot.snapshot(function(){return store});
+  $('save').addEventListener('click',commit);
+
+  $('names').addEventListener('input',function(){
+    $('err').textContent='';
+    $('count').innerHTML='<b>'+parse($('names').value).length+'</b>位選手<small id="plan"></small>';
+    updatePlan();
+  });
+  $('reset').addEventListener('click',function(){$('names').value=ROSTER[state.cls].join('\n');$('names').dispatchEvent(new Event('input'))});
+  $('picker').addEventListener('click',function(e){
+    var c=e.target.closest('button.chip');
+    if(c)selectClass(c.dataset.cls);
+  });
+  armed($('draw'),'開始抽籤',hasResults,doDraw);
+  armed($('redraw'),'重新抽籤',hasResults,function(){
+    var names=state.slots.filter(Boolean);
+    discardCommitted(state.cls);
+    state={cls:state.cls,text:state.text,slots:drawSlots(names),win:{}};
+    animate=true;render();save();
+  });
+  armed($('clear'),'清除成績',hasResults,function(){state.win={};render();save()});
+  function onPick(e){
+    var b=e.target.closest('button.p');
+    if(!b||b.disabled)return;
+    pick(+b.dataset.r,+b.dataset.i,+b.dataset.side);
+  }
+  $('bracket').addEventListener('click',onPick);
+  $('third').addEventListener('click',onPick);
+  sanitize();animate=true;render();
+  loadDb();
+}
+if(hot&&hot.ready)hot.ready(boot);else boot((hot&&hot.data)||{});
+})();
+</script>
+</body>
+</html>
